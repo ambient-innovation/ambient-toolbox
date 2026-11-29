@@ -1,5 +1,9 @@
 # Changelog
 
+**12.16.2** (2026-11-30)
+  * Capped the `sentry` extra to `sentry-sdk<3`, since sentry-sdk 3.0 removed `sentry_sdk.scrubber`, which
+    `SentryEventScrubber` is built on
+
 **12.16.1** (2026-11-18)
   * Switched the maintenance tooling from ambient-package-update to package-foundry; its configuration now lives in
     `.package-foundry/`
