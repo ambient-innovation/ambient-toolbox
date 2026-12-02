@@ -1,5 +1,11 @@
 # Changelog
 
+**12.17.0** (2026-12-02)
+  * `SentryEventScrubber` supports sentry-sdk 3: it scrubs events with its own implementation of the sentry-sdk 2.x
+    default denylists instead of the SDK's `EventScrubber`, which sentry-sdk 3 no longer ships. Scrubbed values are
+    plain `"[Filtered]"` strings
+  * The `sentry` extra allows sentry-sdk 3 again (`sentry-sdk>=1.19.1`)
+
 **12.16.2** (2026-12-02)
   * Declared the licence as an SPDX expression with `license-files` instead of the licence classifier; the build
     requires `hatchling>=1.27`

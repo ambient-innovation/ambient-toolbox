@@ -53,6 +53,11 @@ sensitive data. One way to remove the data is to use the `SentryEventScrubber`. 
 the event, no matter if it is part of the user data or in the stacktrace. It is also possible to specify more keys to be
 removed from the event by passing in a `denylist` with a list of names.
 
+sentry-sdk 3 replaces `send_default_pii` and `event_scrubber` with the
+[data_collection](https://docs.sentry.io/platforms/python/configuration/options/#data_collection) option and collects
+user data by default. Drop `send_default_pii=True` from the call above; the `before_send` and `before_send_transaction`
+hooks work the same with every sentry-sdk version.
+
 There is also a more lightweight way of removing sensitive data that will only remove data on the user object and
 therefore might miss sensitive data within e.g. the stacktrace, on the other hand it offers more context on the event.
 To use this lightweight event scrubber use the following settings instead:

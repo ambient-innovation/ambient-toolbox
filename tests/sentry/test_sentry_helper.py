@@ -1,5 +1,3 @@
-from unittest.mock import MagicMock, patch
-
 from django.test import TestCase
 
 from ambient_toolbox.sentry.helpers import SentryEventScrubber, strip_sensitive_data_from_sentry_event
@@ -48,78 +46,99 @@ class SentryEventScrubberTest(TestCase):
             ["username", "email", "ip_address", "serializer", "admin"],
         )
 
-    @patch("sentry_sdk.scrubber.EventScrubber")
-    @patch("ambient_toolbox.sentry.helpers.serialize")
-    def test_scrub_sensitive_data_from_sentry_event_default(self, mock_serialize, mock_event_scrubber_class):
-        """Test scrubbing with default settings."""
-        scrubber = SentryEventScrubber()
-        mock_event_scrubber = MagicMock()
-        mock_event_scrubber_class.return_value = mock_event_scrubber
-        mock_serialize.return_value = {"scrubbed": "event"}
+    def test_scrub_sensitive_data_from_sentry_event_default(self):
+        """Test that the standard denylist and the SDK default denylist are scrubbed from all event sections."""
+        event = {
+            "request": {
+                "headers": {"Authorization": "Bearer abc", "Accept": "text/html"},
+                "cookies": {"sessionid": "abc", "theme": "dark"},
+                "data": {"password": "secret123", "title": "Hello"},
+            },
+            "extra": {"admin": True, "task": "export"},
+            "user": {"id": "1", "email": "test@example.com", "username": "me", "ip_address": "127.0.0.1"},
+            "breadcrumbs": {"values": [{"data": {"token": "abc", "url": "/"}}]},
+            "exception": {
+                "values": [
+                    {"stacktrace": {"frames": [{"vars": {"serializer": "<Serializer>", "count": 3}}]}},
+                ]
+            },
+            "threads": {"values": [{"stacktrace": {"frames": [{"vars": {"api_key": "abc"}}]}}]},
+            "stacktrace": {"frames": [{"vars": {"X-CSRFToken": "abc"}}]},
+            "spans": [{"data": {"credentials": "abc", "db.system": "postgresql"}}],
+        }
 
-        event = {"user": {"email": "test@example.com"}}
-        result = scrubber.scrub_sensitive_data_from_sentry_event(event, None)
+        result = SentryEventScrubber().scrub_sensitive_data_from_sentry_event(event, None)
 
-        # Verify EventScrubber was called with combined denylists
-        mock_event_scrubber_class.assert_called_once()
-        call_kwargs = mock_event_scrubber_class.call_args[1]
-        self.assertIn("username", call_kwargs["denylist"])
-        self.assertIn("email", call_kwargs["denylist"])
-        self.assertIn("ip_address", call_kwargs["denylist"])
-        self.assertIn("serializer", call_kwargs["denylist"])
-        self.assertIn("admin", call_kwargs["denylist"])
+        self.assertIs(result, event)
+        self.assertEqual(result["request"]["headers"], {"Authorization": "[Filtered]", "Accept": "text/html"})
+        self.assertEqual(result["request"]["cookies"], {"sessionid": "[Filtered]", "theme": "dark"})
+        self.assertEqual(result["request"]["data"], {"password": "[Filtered]", "title": "Hello"})
+        self.assertEqual(result["extra"], {"admin": "[Filtered]", "task": "export"})
+        self.assertEqual(result["user"], {"id": "1", "email": "[Filtered]", "username": "[Filtered]"})
+        self.assertEqual(result["breadcrumbs"]["values"][0]["data"], {"token": "[Filtered]", "url": "/"})
+        self.assertEqual(
+            result["exception"]["values"][0]["stacktrace"]["frames"][0]["vars"],
+            {"serializer": "[Filtered]", "count": 3},
+        )
+        self.assertEqual(result["threads"]["values"][0]["stacktrace"]["frames"][0]["vars"], {"api_key": "[Filtered]"})
+        self.assertEqual(result["stacktrace"]["frames"][0]["vars"], {"X-CSRFToken": "[Filtered]"})
+        self.assertEqual(result["spans"][0]["data"], {"credentials": "[Filtered]", "db.system": "postgresql"})
 
-        # Verify scrub_event was called
-        mock_event_scrubber.scrub_event.assert_called_once_with(event)
+    def test_scrub_sensitive_data_from_sentry_event_custom_denylist(self):
+        """Test that keys of a custom denylist are scrubbed on top of the standard ones."""
+        event = {"extra": {"iban": "DE00", "Email": "test@example.com", "task": "export"}}
 
-        # Verify serialize was called
-        mock_serialize.assert_called_once_with(event)
-        self.assertEqual(result, {"scrubbed": "event"})
+        result = SentryEventScrubber(denylist=["IBAN"]).scrub_sensitive_data_from_sentry_event(event, None)
 
-    @patch("sentry_sdk.scrubber.EventScrubber")
-    @patch("ambient_toolbox.sentry.helpers.serialize")
-    def test_scrub_sensitive_data_from_sentry_event_custom_denylist(self, mock_serialize, mock_event_scrubber_class):
-        """Test scrubbing with custom denylist."""
-        custom_denylist = ["password", "secret"]
-        scrubber = SentryEventScrubber(denylist=custom_denylist)
-        mock_event_scrubber = MagicMock()
-        mock_event_scrubber_class.return_value = mock_event_scrubber
-        mock_serialize.return_value = {"scrubbed": "event"}
+        self.assertEqual(result["extra"], {"iban": "[Filtered]", "Email": "[Filtered]", "task": "export"})
 
-        event = {"data": {"password": "secret123"}}
-        scrubber.scrub_sensitive_data_from_sentry_event(event, None)
+    def test_scrub_sensitive_data_from_sentry_event_no_standard_denylist(self):
+        """Test that only the SDK default denylist applies when the standard denylist is disabled."""
+        event = {"user": {"email": "test@example.com", "ip_address": "127.0.0.1"}, "extra": {"secret": "abc"}}
 
-        # Verify EventScrubber was called with combined denylists
-        call_kwargs = mock_event_scrubber_class.call_args[1]
-        self.assertIn("password", call_kwargs["denylist"])
-        self.assertIn("secret", call_kwargs["denylist"])
-        self.assertIn("username", call_kwargs["denylist"])
-        self.assertIn("email", call_kwargs["denylist"])
+        result = SentryEventScrubber(standard_denylist=False).scrub_sensitive_data_from_sentry_event(event, None)
 
-        mock_event_scrubber.scrub_event.assert_called_once_with(event)
-        mock_serialize.assert_called_once_with(event)
+        self.assertEqual(result["user"], {"email": "test@example.com"})
+        self.assertEqual(result["extra"], {"secret": "[Filtered]"})
 
-    @patch("sentry_sdk.scrubber.EventScrubber")
-    @patch("ambient_toolbox.sentry.helpers.serialize")
-    def test_scrub_sensitive_data_from_sentry_event_no_standard_denylist(
-        self, mock_serialize, mock_event_scrubber_class
-    ):
-        """Test scrubbing with standard_denylist disabled."""
-        scrubber = SentryEventScrubber(standard_denylist=False)
-        mock_event_scrubber = MagicMock()
-        mock_event_scrubber_class.return_value = mock_event_scrubber
-        mock_serialize.return_value = {"scrubbed": "event"}
+    def test_scrub_sensitive_data_from_sentry_event_request_data_as_list(self):
+        """Test that dictionaries nested in list-shaped request data are scrubbed."""
+        event = {"request": {"data": [{"password": "abc"}, [{"token": "abc", "name": "x"}], "plain"]}}
 
-        event = {"user": {"email": "test@example.com"}}
-        scrubber.scrub_sensitive_data_from_sentry_event(event, None)
+        result = SentryEventScrubber().scrub_sensitive_data_from_sentry_event(event, None)
 
-        # Verify EventScrubber was called without standard denylist items
-        # Should only have DEFAULT_DENYLIST items, not our standard ones
-        # (we can't easily check DEFAULT_DENYLIST, but we can verify it was called)
-        mock_event_scrubber_class.assert_called_once()
+        self.assertEqual(
+            result["request"]["data"], [{"password": "[Filtered]"}, [{"token": "[Filtered]", "name": "x"}], "plain"]
+        )
 
-        mock_event_scrubber.scrub_event.assert_called_once_with(event)
-        mock_serialize.assert_called_once_with(event)
+    def test_scrub_sensitive_data_from_sentry_event_is_not_recursive_in_dicts(self):
+        """Test that nested dictionaries are left untouched, like the sentry-sdk default scrubber does."""
+        event = {"extra": {"payload": {"password": "abc"}}}
+
+        result = SentryEventScrubber().scrub_sensitive_data_from_sentry_event(event, None)
+
+        self.assertEqual(result["extra"], {"payload": {"password": "abc"}})
+
+    def test_scrub_sensitive_data_from_sentry_event_tolerates_unexpected_shapes(self):
+        """Test that sections with unexpected types are skipped instead of raising."""
+        event = {
+            "request": "not-a-dict",
+            "extra": None,
+            "user": ["not", "a", "dict"],
+            "breadcrumbs": {"values": "not-a-list"},
+            "exception": {"values": [None, {"stacktrace": {"frames": [None, {"vars": "x"}]}}]},
+            "threads": "not-a-dict",
+            "stacktrace": {"frames": None},
+            "spans": [None, {"data": None}],
+        }
+
+        result = SentryEventScrubber().scrub_sensitive_data_from_sentry_event(event, None)
+
+        self.assertIs(result, event)
+
+    def test_scrub_sensitive_data_from_sentry_event_empty_event(self):
+        """Test that an empty event is returned unchanged."""
+        self.assertEqual(SentryEventScrubber().scrub_sensitive_data_from_sentry_event({}, None), {})
 
 
 class StripSensitiveDataTest(TestCase):

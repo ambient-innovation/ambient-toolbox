@@ -68,7 +68,7 @@ METADATA = PackageMetadata(
             "coverage>=7.10.6",
         ],
         "sentry": [
-            "sentry-sdk>=1.19.1,<3",
+            "sentry-sdk>=1.19.1",
         ],
         "view-layer": [
             "django-crispy-forms>=1.4.0",
