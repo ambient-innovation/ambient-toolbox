@@ -7,6 +7,8 @@
     before the tests
   * The CI lists its test jobs explicitly and gives each job its own uv cache key
   * The translation section in `CONTRIBUTING.md` is a section of its own
+  * Restricted the `sentry` extra to `sentry-sdk<3`, which no longer ships the `EventScrubber` that
+    `SentryEventScrubber` builds on
 
 **12.16.1** (2026-11-18)
   * Switched the maintenance tooling from ambient-package-update to package-foundry; its configuration now lives in
