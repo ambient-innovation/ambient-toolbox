@@ -295,13 +295,13 @@ class ValidateTranslationFileIntegrityCommandTest(SimpleTestCase):
         ) as mock_subprocess:
             # First two calls (fuzzy, commented-out) return 1 (OK)
             # Third call (makemessages) returns 0
-            # Fourth call (git diff) returns 2 (error or differences)
+            # Fourth call (git diff) returns 2 (comparison failed)
             mock_subprocess.side_effect = [1, 1, 0, 2]
 
             with self.assertRaises(Exception) as cm:
                 call_command("validate_translation_file_integrity")
 
-            self.assertIn("It seems you have forgotten to update your translation files", str(cm.exception))
+            self.assertIn("with git failed with exit code 2", str(cm.exception))
 
     @override_settings(LANGUAGES=[("ko", "Korean")])
     @mock.patch(
