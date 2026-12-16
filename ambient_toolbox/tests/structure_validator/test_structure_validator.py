@@ -125,13 +125,22 @@ class StructureTestValidator:
         """
         Removes all ignored directories from `dirs` in-place, so `os.walk` won't descend into them.
 
-        Entries without a slash are matched against the directory name, entries with a slash against the full path.
+        Entries without a slash are matched against the directory name, entries with a slash against the path relative
+        to the base directory (like "/myapp/tests/factories"). Matching the relative path keeps patterns from matching
+        folders above the base directory, e.g. "*/fixtures/*" for a project checked out at "/srv/fixtures/project".
         """
         ignored_directory_list = [entry.replace("\\", "/") for entry in self._get_ignored_directory_list()]
+        base_dir = str(self._get_base_dir()).replace("\\", "/").rstrip("/")
         cleaned_root = root.replace("\\", "/").rstrip("/")
+        if cleaned_root == base_dir:
+            relative_root = ""
+        elif cleaned_root.startswith(f"{base_dir}/"):
+            relative_root = cleaned_root[len(base_dir) :]
+        else:
+            relative_root = cleaned_root
 
         def is_ignored(directory: str) -> bool:
-            path = f"{cleaned_root}/{directory}"
+            path = f"{relative_root}/{directory}"
             for entry in ignored_directory_list:
                 if entry == directory:
                     return True

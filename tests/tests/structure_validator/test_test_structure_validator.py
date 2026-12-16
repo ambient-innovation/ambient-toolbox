@@ -195,8 +195,10 @@ class TestStructureValidatorTest(TestCase):
 
         self.assertEqual(dir_list, ["__pycache__", "my_dir", "other_dir"])
 
-    def _get_remaining_directories(self, *, ignored: list, root: str, dirs: list) -> list:
-        with override_settings(TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST=ignored):
+    def _get_remaining_directories(self, *, ignored: list, root: str, dirs: list, base_dir: str = "/app") -> list:
+        with override_settings(
+            TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST=ignored, TEST_STRUCTURE_VALIDATOR_BASE_DIR=base_dir
+        ):
             StructureTestValidator()._remove_ignored_directories(root=root, dirs=dirs)
         return dirs
 
@@ -231,10 +233,48 @@ class TestStructureValidatorTest(TestCase):
     def test_remove_ignored_directories_windows_path(self):
         """Test that backslashes in paths and patterns are normalised."""
         dirs = self._get_remaining_directories(
-            ignored=["*\\tests\\factories\\*"], root="C:\\app\\tests", dirs=["factories", "other"]
+            ignored=["*\\tests\\factories\\*"],
+            root="C:\\app\\tests",
+            dirs=["factories", "other"],
+            base_dir="C:\\app",
         )
 
         self.assertEqual(dirs, ["other"])
+
+    def test_remove_ignored_directories_ignores_folders_above_base_dir(self):
+        """Test that path patterns don't match folders above the base directory."""
+        for pattern in ("*/fixtures/*", "/srv/fixtures/*"):
+            with self.subTest(pattern=pattern):
+                dirs = self._get_remaining_directories(
+                    ignored=[pattern],
+                    root="/srv/fixtures/project/myapp",
+                    dirs=["tests"],
+                    base_dir="/srv/fixtures/project",
+                )
+                self.assertEqual(dirs, ["tests"])
+
+    @override_settings(
+        TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST=["*/fixtures/*"],
+        TEST_STRUCTURE_VALIDATOR_BASE_APP_NAME="",
+        TEST_STRUCTURE_VALIDATOR_APP_LIST=["myapp"],
+    )
+    def test_process_with_base_dir_inside_matching_folder(self):
+        """Test that a project checked out inside a "fixtures" folder is still validated."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_dir = Path(tmpdir) / "fixtures" / "project"
+            tests_dir = base_dir / "myapp" / "tests"
+            tests_dir.mkdir(parents=True)
+            (tests_dir / "__init__.py").write_text("")
+            (tests_dir / "missing_prefix.py").write_text("")
+
+            with override_settings(TEST_STRUCTURE_VALIDATOR_BASE_DIR=base_dir):
+                service = StructureTestValidator()
+                with self.assertRaises(SystemExit) as cm:
+                    service.process()
+
+        self.assertEqual(cm.exception.code, 1)
+        self.assertEqual(len(service.issue_list), 1)
+        self.assertIn("missing_prefix.py", service.issue_list[0])
 
     @override_settings(
         TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST=["*/tests/factories/*", "*/fixtures/*"],
