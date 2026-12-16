@@ -25,11 +25,11 @@ class Command(BaseCommand):
 
     @staticmethod
     def _check_diff_exit_code(exit_code: int) -> None:
-        # "git diff" returns 1 if the files differ, every higher code means that the comparison didn't work
-        if exit_code > 1:
+        # "git diff" returns 1 if the files differ, every other code means that the comparison didn't work
+        if exit_code not in (0, 1):
             raise Exception(
                 f"Comparing the translation files with git failed with exit code {exit_code}. "
-                "Please make sure that git is installed."
+                "Please make sure that git is installed and the translation files are readable."
             )
         if exit_code == 1:
             raise Exception(
@@ -73,7 +73,7 @@ class Command(BaseCommand):
             output = 0
             try:
                 output = subprocess.call(f"python manage.py create_translation_file --lang {lang}", shell=True)
-                if output > 0:
+                if output != 0:
                     raise Exception(
                         f'"manage.py create_translation_file --lang {lang}" failed with exit code {output}. '
                         "Please check the output above."

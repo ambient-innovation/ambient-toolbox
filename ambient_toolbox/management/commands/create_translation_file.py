@@ -16,12 +16,22 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--lang", type=str)
 
+    @staticmethod
+    def get_locale_path() -> Path | str:
+        """
+        Returns the first entry of `LOCALE_PATHS`, or "./locale" (where "makemessages" writes otherwise) if it's empty.
+        """
+        locale_paths = getattr(settings, "LOCALE_PATHS", None)
+        if locale_paths:
+            return locale_paths[0]
+        return Path("locale")
+
     def detect_single_translation_language(self) -> str | None:
         """
         Returns the language code of the projects' translation if there is exactly one.
         Returns None otherwise.
         """
-        locale_path = settings.LOCALE_PATHS[0]
+        locale_path = self.get_locale_path()
 
         # We don't bother with odd configurations for a convenience feature
         if not isinstance(locale_path, Path):
@@ -44,7 +54,7 @@ class Command(BaseCommand):
 
         call_command("makemessages", "-l", language, "--no-location", "--no-wrap")
 
-        file_path = f"{settings.LOCALE_PATHS[0]}/{language}/LC_MESSAGES/django.po"
+        file_path = f"{self.get_locale_path()}/{language}/LC_MESSAGES/django.po"
         if not isfile(file_path):
             raise RuntimeError(f'PO file not found at "{file_path}".')
 

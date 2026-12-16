@@ -144,3 +144,25 @@ class CreateTranslationFileCommandTest(SimpleTestCase):
             with override_settings(LOCALE_PATHS=[Path(temp_dir)]):
                 with self.assertRaisesMessage(RuntimeError, 'Please provide a language with the "--lang" parameter.'):
                     call_command("create_translation_file")
+
+    @mock.patch("ambient_toolbox.management.commands.create_translation_file.call_command")
+    def test_falls_back_to_locale_directory_without_locale_paths(self, mock_call_command):
+        """Test that projects without LOCALE_PATHS use "./locale", where "makemessages" writes the PO file."""
+        mock_content = 'msgid ""\n"POT-Creation-Date: 2024-01-01\\n"\nmsgid "Hello"\n'
+
+        with override_settings(LOCALE_PATHS=[]):
+            with mock.patch(
+                "ambient_toolbox.management.commands.create_translation_file.isfile", return_value=True
+            ) as mock_isfile:
+                with mock.patch("builtins.open", mock.mock_open(read_data=mock_content)):
+                    call_command("create_translation_file", "--lang", "en")
+
+        mock_isfile.assert_called_once_with("locale/en/LC_MESSAGES/django.po")
+
+    def test_get_locale_path_without_locale_paths(self):
+        with override_settings(LOCALE_PATHS=[]):
+            self.assertEqual(Command.get_locale_path(), Path("locale"))
+
+    def test_get_locale_path_with_locale_paths(self):
+        with override_settings(LOCALE_PATHS=["/app/locale", "/other"]):
+            self.assertEqual(Command.get_locale_path(), "/app/locale")
