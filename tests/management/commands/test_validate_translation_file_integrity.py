@@ -119,6 +119,54 @@ class ValidateTranslationFileIntegrityCommandTest(SimpleTestCase):
             self.assertIn("manage.py create_translation_file", str(cm.exception))
             self.assertIn("manage.py compilemessages", str(cm.exception))
 
+    @override_settings(LANGUAGES=[("fr", "French")])
+    @mock.patch(f"{CMD_MODULE}.os.path.isfile", return_value=True)
+    @mock.patch("builtins.print")
+    def test_raises_exception_on_failing_git_diff(self, mock_print, mock_isfile):
+        """Test that a broken git setup isn't reported as outdated translation files."""
+        # The shell returns 127 if git is not installed
+        with mock.patch(f"{CMD_MODULE}.subprocess.call", side_effect=[1, 1, 0, 127]):
+            with self.assertRaises(Exception) as cm:
+                call_command("validate_translation_file_integrity")
+
+        self.assertIn("with git failed with exit code 127", str(cm.exception))
+        self.assertNotIn("forgotten to update", str(cm.exception))
+
+    @override_settings(LANGUAGES=[("fr", "French")])
+    @mock.patch(f"{CMD_MODULE}.os.path.isfile", return_value=True)
+    @mock.patch("builtins.print")
+    def test_raises_exception_on_killed_git_diff(self, mock_print, mock_isfile):
+        """Test that a git process killed by a signal (negative exit code) isn't reported as success."""
+        with mock.patch(f"{CMD_MODULE}.subprocess.call", side_effect=[1, 1, 0, -9]):
+            with self.assertRaises(Exception) as cm:
+                call_command("validate_translation_file_integrity")
+
+        self.assertIn("with git failed with exit code -9", str(cm.exception))
+
+    @override_settings(LANGUAGES=[("fr", "French")])
+    @mock.patch(f"{CMD_MODULE}.os.path.isfile", return_value=True)
+    @mock.patch("builtins.print")
+    def test_raises_exception_on_killed_create_translation_file(self, mock_print, mock_isfile):
+        """Test that a killed creation of the translation file (negative exit code) is reported."""
+        with mock.patch(f"{CMD_MODULE}.subprocess.call", side_effect=[1, 1, -15]):
+            with self.assertRaises(Exception) as cm:
+                call_command("validate_translation_file_integrity")
+
+        self.assertIn("exit code -15", str(cm.exception))
+
+    @override_settings(LANGUAGES=[("fr", "French")])
+    @mock.patch(f"{CMD_MODULE}.os.path.isfile", return_value=True)
+    @mock.patch("builtins.print")
+    def test_raises_exception_on_failing_create_translation_file(self, mock_print, mock_isfile):
+        """Test that a failing creation of the translation file is reported and the PO file is restored."""
+        with mock.patch(f"{CMD_MODULE}.subprocess.call", side_effect=[1, 1, 2]):
+            with self.assertRaises(Exception) as cm:
+                call_command("validate_translation_file_integrity")
+
+        self.assertIn("create_translation_file --lang fr", str(cm.exception))
+        self.assertIn("exit code 2", str(cm.exception))
+        self.mock_copy2.assert_called_with("/tmp/backup.po", "./locale/fr/LC_MESSAGES/django.po")
+
     @override_settings(LANGUAGES=[("es", "Spanish")])
     @mock.patch(
         "ambient_toolbox.management.commands.validate_translation_file_integrity.os.path.isfile", return_value=True
@@ -269,13 +317,13 @@ class ValidateTranslationFileIntegrityCommandTest(SimpleTestCase):
         ) as mock_subprocess:
             # First two calls (fuzzy, commented-out) return 1 (OK)
             # Third call (makemessages) returns 0
-            # Fourth call (git diff) returns 2 (error or differences)
+            # Fourth call (git diff) returns 2 (comparison failed)
             mock_subprocess.side_effect = [1, 1, 0, 2]
 
             with self.assertRaises(Exception) as cm:
                 call_command("validate_translation_file_integrity")
 
-            self.assertIn("It seems you have forgotten to update your translation files", str(cm.exception))
+            self.assertIn("with git failed with exit code 2", str(cm.exception))
 
     @override_settings(LANGUAGES=[("ko", "Korean")])
     @mock.patch(
