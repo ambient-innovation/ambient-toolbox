@@ -145,6 +145,13 @@ class CreateTranslationFileCommandTest(SimpleTestCase):
                 with self.assertRaisesMessage(RuntimeError, 'Please provide a language with the "--lang" parameter.'):
                     call_command("create_translation_file")
 
+    def test_command_without_lang_parameter_missing_locale_directory(self):
+        """Test that a missing locale directory leads to the hint about "--lang" and not to a FileNotFoundError."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with override_settings(LOCALE_PATHS=[Path(temp_dir) / "locale"]):
+                with self.assertRaisesMessage(RuntimeError, 'Please provide a language with the "--lang" parameter.'):
+                    call_command("create_translation_file")
+
     @mock.patch("ambient_toolbox.management.commands.create_translation_file.call_command")
     def test_falls_back_to_locale_directory_without_locale_paths(self, mock_call_command):
         """Test that projects without LOCALE_PATHS use "./locale", where "makemessages" writes the PO file."""

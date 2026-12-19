@@ -34,7 +34,7 @@ class Command(BaseCommand):
         locale_path = self.get_locale_path()
 
         # We don't bother with odd configurations for a convenience feature
-        if not isinstance(locale_path, Path):
+        if not isinstance(locale_path, Path) or not locale_path.is_dir():
             return None
 
         dir_list: list[Path] = [directory for directory in locale_path.iterdir() if directory.is_dir()]
