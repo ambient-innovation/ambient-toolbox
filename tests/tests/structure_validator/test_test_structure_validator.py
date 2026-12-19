@@ -219,7 +219,7 @@ class TestStructureValidatorTest(TestCase):
         self.assertEqual(dirs, ["other"])
 
     def test_remove_ignored_directories_path_pattern(self):
-        """Test that patterns with a slash match the full path."""
+        """Test that patterns with a slash match the path relative to the base directory."""
         for pattern in ("*/tests/factories/*", "*/tests/factories/", "*/tests/factories"):
             with self.subTest(pattern=pattern):
                 dirs = self._get_remaining_directories(
@@ -229,6 +229,37 @@ class TestStructureValidatorTest(TestCase):
 
                 dirs = self._get_remaining_directories(ignored=[pattern], root="/app", dirs=["factories"])
                 self.assertEqual(dirs, ["factories"])
+
+    def test_remove_ignored_directories_path_pattern_without_wildcard_prefix(self):
+        """Test that patterns can be written relative to the base directory."""
+        for pattern in ("myapp/tests/factories", "myapp/tests/factories/*", "/myapp/tests/factories"):
+            with self.subTest(pattern=pattern):
+                dirs = self._get_remaining_directories(
+                    ignored=[pattern], root="/app/myapp/tests", dirs=["factories", "other"]
+                )
+                self.assertEqual(dirs, ["other"])
+
+                dirs = self._get_remaining_directories(
+                    ignored=[pattern], root="/app/other/myapp/tests", dirs=["factories"]
+                )
+                self.assertEqual(dirs, ["factories"])
+
+    def test_remove_ignored_directories_directly_below_base_dir(self):
+        """Test that path patterns match directories directly below the base directory."""
+        for pattern in ("*/factories", "factories/*"):
+            with self.subTest(pattern=pattern):
+                dirs = self._get_remaining_directories(ignored=[pattern], root="/app", dirs=["factories", "other"])
+                self.assertEqual(dirs, ["other"])
+
+    def test_remove_ignored_directories_relative_base_dir(self):
+        """Test that the notation of a relative base directory doesn't change the result."""
+        for base_dir in (".", "", "./"):
+            for root in ("./myapp/tests", "myapp/tests"):
+                with self.subTest(base_dir=base_dir, root=root):
+                    dirs = self._get_remaining_directories(
+                        ignored=["myapp/tests/factories"], root=root, dirs=["factories", "other"], base_dir=base_dir
+                    )
+                    self.assertEqual(dirs, ["other"])
 
     def test_remove_ignored_directories_windows_path(self):
         """Test that backslashes in paths and patterns are normalised."""
