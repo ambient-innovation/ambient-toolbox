@@ -1,5 +1,10 @@
 # Changelog
 
+**12.18.0** (2026-12-13)
+  * Entries in `TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST` can be glob patterns: entries without a slash are
+    matched against the directory name, entries with a slash (like `myapp/tests/factories` or
+    `*/tests/factories/*`) against the path relative to `TEST_STRUCTURE_VALIDATOR_BASE_DIR`
+
 **12.17.0** (2026-12-02)
   * `SentryEventScrubber` supports sentry-sdk 3: it scrubs events with its own implementation of the sentry-sdk 2.x
     default denylists instead of the SDK's `EventScrubber`, which sentry-sdk 3 no longer ships. Scrubbed values are

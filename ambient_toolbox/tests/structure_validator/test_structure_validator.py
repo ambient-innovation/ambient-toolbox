@@ -1,6 +1,7 @@
 import os
 import sys
 import warnings
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from django.conf import settings
@@ -120,6 +121,36 @@ class StructureTestValidator:
         except AttributeError:
             return default_dir_list + toolbox_settings.TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST
 
+    def _remove_ignored_directories(self, *, root: str, dirs: list) -> None:
+        """
+        Removes all ignored directories from `dirs` in-place, so `os.walk` won't descend into them.
+
+        Entries without a slash are matched against the directory name, entries with a slash against the path relative
+        to the base directory (like "myapp/tests/factories"). Matching the relative path keeps patterns from matching
+        folders above the base directory, e.g. "*/fixtures/*" for a project checked out at "/srv/fixtures/project".
+        """
+        ignored_directory_list = [entry.replace("\\", "/") for entry in self._get_ignored_directory_list()]
+        # Both walks have to see the same path, even if the base directory is relative (like "." or "")
+        base_dir = str(self._get_base_dir()).replace("\\", "/") or "."
+        relative_root = os.path.relpath(root.replace("\\", "/"), base_dir).replace("\\", "/")
+
+        def is_ignored(directory: str) -> bool:
+            path = directory if relative_root == "." else f"{relative_root}/{directory}"
+            # The trailing slash lets "*/factories/*" match the directory itself and not only its content, the leading
+            # slash lets "*/factories" match a directory directly below the base directory
+            candidates = (path, f"{path}/", f"/{path}", f"/{path}/")
+            for entry in ignored_directory_list:
+                if entry == directory:
+                    return True
+                if "/" not in entry:
+                    if fnmatchcase(directory, entry):
+                        return True
+                elif any(fnmatchcase(candidate, entry) for candidate in candidates):
+                    return True
+            return False
+
+        dirs[:] = [directory for directory in dirs if not is_ignored(directory)]
+
     @staticmethod
     def _get_app_list() -> list | tuple:
         try:
@@ -168,9 +199,7 @@ class StructureTestValidator:
 
         for root, dirs, files in os.walk(base_dir):
             # Skip directories in the ignored list
-            for excluded_dir in self._get_ignored_directory_list():
-                if excluded_dir in dirs:
-                    dirs.remove(excluded_dir)
+            self._remove_ignored_directories(root=root, dirs=dirs)
 
             cleaned_root = root.replace("\\", "/")
 
@@ -192,7 +221,7 @@ class StructureTestValidator:
     def _build_path_to_test_package(self, app: str) -> Path:
         return self._get_base_dir() / Path(app.replace(".", "/")) / "tests"
 
-    def process(self) -> None:  # noqa: C901
+    def process(self) -> None:
         backend_package = self._get_base_app_name()
         app_list = self._get_app_list()
 
@@ -209,11 +238,7 @@ class StructureTestValidator:
                 init_found = False
                 number_of_py_files = 0
 
-                for excluded_dir in self._get_ignored_directory_list():
-                    try:
-                        dirs.remove(excluded_dir)
-                    except ValueError:
-                        pass
+                self._remove_ignored_directories(root=root, dirs=dirs)
 
                 for file in files:
                     filename = file[:-3]
