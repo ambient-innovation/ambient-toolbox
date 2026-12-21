@@ -203,4 +203,10 @@ You can define all of those settings variables in your main Django settings file
 | TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST        | list | []                      | Directories which will be ignored, will always ignore `__pycache__`      |
 | TEST_STRUCTURE_VALIDATOR_MISPLACED_TEST_FILE_ALLOWLIST | list | []                      | Test files which will be ignored even though they don't live in `tests/` (legacy `*_WHITELIST` names still accepted, but deprecated) |
 
+Entries in `TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST` can be glob patterns. An entry without a slash is matched
+against the directory name (`my_dir`, `*_factories`), an entry with a slash against the path relative to
+`TEST_STRUCTURE_VALIDATOR_BASE_DIR`, so folders above the project never match. For example, `myapp/tests/factories`
+skips that one directory, and `*/tests/factories/*` skips every `tests/factories` directory, including its
+subdirectories.
+
 Legacy names like `TEST_STRUCTURE_VALIDATOR_FILE_WHITELIST` or `TEST_STRUCTURE_VALIDATOR_MISPLACED_TEST_FILE_WHITELIST` are still accepted until 13.0.0 but trigger a `FutureWarning`.

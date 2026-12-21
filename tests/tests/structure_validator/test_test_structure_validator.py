@@ -195,6 +195,141 @@ class TestStructureValidatorTest(TestCase):
 
         self.assertEqual(dir_list, ["__pycache__", "my_dir", "other_dir"])
 
+    def _get_remaining_directories(self, *, ignored: list, root: str, dirs: list, base_dir: str = "/app") -> list:
+        with override_settings(
+            TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST=ignored, TEST_STRUCTURE_VALIDATOR_BASE_DIR=base_dir
+        ):
+            StructureTestValidator()._remove_ignored_directories(root=root, dirs=dirs)
+        return dirs
+
+    def test_remove_ignored_directories_literal_name(self):
+        """Test that plain directory names still only match the exact name."""
+        dirs = self._get_remaining_directories(
+            ignored=["factories"], root="/app/tests", dirs=["__pycache__", "factories", "my_factories"]
+        )
+
+        self.assertEqual(dirs, ["my_factories"])
+
+    def test_remove_ignored_directories_name_pattern(self):
+        """Test that patterns without a slash match the directory name."""
+        dirs = self._get_remaining_directories(
+            ignored=["*_factories"], root="/app/tests", dirs=["my_factories", "other"]
+        )
+
+        self.assertEqual(dirs, ["other"])
+
+    def test_remove_ignored_directories_path_pattern(self):
+        """Test that patterns with a slash match the path relative to the base directory."""
+        for pattern in ("*/tests/factories/*", "*/tests/factories/", "*/tests/factories"):
+            with self.subTest(pattern=pattern):
+                dirs = self._get_remaining_directories(
+                    ignored=[pattern], root="/app/tests", dirs=["factories", "other"]
+                )
+                self.assertEqual(dirs, ["other"])
+
+                dirs = self._get_remaining_directories(ignored=[pattern], root="/app", dirs=["factories"])
+                self.assertEqual(dirs, ["factories"])
+
+    def test_remove_ignored_directories_path_pattern_without_wildcard_prefix(self):
+        """Test that patterns can be written relative to the base directory."""
+        for pattern in ("myapp/tests/factories", "myapp/tests/factories/*", "/myapp/tests/factories"):
+            with self.subTest(pattern=pattern):
+                dirs = self._get_remaining_directories(
+                    ignored=[pattern], root="/app/myapp/tests", dirs=["factories", "other"]
+                )
+                self.assertEqual(dirs, ["other"])
+
+                dirs = self._get_remaining_directories(
+                    ignored=[pattern], root="/app/other/myapp/tests", dirs=["factories"]
+                )
+                self.assertEqual(dirs, ["factories"])
+
+    def test_remove_ignored_directories_directly_below_base_dir(self):
+        """Test that path patterns match directories directly below the base directory."""
+        for pattern in ("*/factories", "factories/*"):
+            with self.subTest(pattern=pattern):
+                dirs = self._get_remaining_directories(ignored=[pattern], root="/app", dirs=["factories", "other"])
+                self.assertEqual(dirs, ["other"])
+
+    def test_remove_ignored_directories_relative_base_dir(self):
+        """Test that the notation of a relative base directory doesn't change the result."""
+        for base_dir in (".", "", "./"):
+            for root in ("./myapp/tests", "myapp/tests"):
+                with self.subTest(base_dir=base_dir, root=root):
+                    dirs = self._get_remaining_directories(
+                        ignored=["myapp/tests/factories"], root=root, dirs=["factories", "other"], base_dir=base_dir
+                    )
+                    self.assertEqual(dirs, ["other"])
+
+    def test_remove_ignored_directories_windows_path(self):
+        """Test that backslashes in paths and patterns are normalised."""
+        dirs = self._get_remaining_directories(
+            ignored=["*\\tests\\factories\\*"],
+            root="C:\\app\\tests",
+            dirs=["factories", "other"],
+            base_dir="C:\\app",
+        )
+
+        self.assertEqual(dirs, ["other"])
+
+    def test_remove_ignored_directories_ignores_folders_above_base_dir(self):
+        """Test that path patterns don't match folders above the base directory."""
+        for pattern in ("*/fixtures/*", "/srv/fixtures/*"):
+            with self.subTest(pattern=pattern):
+                dirs = self._get_remaining_directories(
+                    ignored=[pattern],
+                    root="/srv/fixtures/project/myapp",
+                    dirs=["tests"],
+                    base_dir="/srv/fixtures/project",
+                )
+                self.assertEqual(dirs, ["tests"])
+
+    @override_settings(
+        TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST=["*/fixtures/*"],
+        TEST_STRUCTURE_VALIDATOR_BASE_APP_NAME="",
+        TEST_STRUCTURE_VALIDATOR_APP_LIST=["myapp"],
+    )
+    def test_process_with_base_dir_inside_matching_folder(self):
+        """Test that a project checked out inside a "fixtures" folder is still validated."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_dir = Path(tmpdir) / "fixtures" / "project"
+            tests_dir = base_dir / "myapp" / "tests"
+            tests_dir.mkdir(parents=True)
+            (tests_dir / "__init__.py").write_text("")
+            (tests_dir / "missing_prefix.py").write_text("")
+
+            with override_settings(TEST_STRUCTURE_VALIDATOR_BASE_DIR=base_dir):
+                service = StructureTestValidator()
+                with self.assertRaises(SystemExit) as cm:
+                    service.process()
+
+        self.assertEqual(cm.exception.code, 1)
+        self.assertEqual(len(service.issue_list), 1)
+        self.assertIn("missing_prefix.py", service.issue_list[0])
+
+    @override_settings(
+        TEST_STRUCTURE_VALIDATOR_IGNORED_DIRECTORY_LIST=["*/tests/factories/*", "*/fixtures/*"],
+        TEST_STRUCTURE_VALIDATOR_BASE_APP_NAME="",
+        TEST_STRUCTURE_VALIDATOR_APP_LIST=["myapp"],
+    )
+    def test_process_skips_directories_matching_pattern(self):
+        """Test that both directory walks skip directories matching a pattern."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tests_dir = Path(tmpdir) / "myapp" / "tests"
+            nested_dir = tests_dir / "factories" / "nested"
+            nested_dir.mkdir(parents=True)
+            (tests_dir / "__init__.py").write_text("")
+            (nested_dir / "user_factory.py").write_text("")
+            fixtures_dir = Path(tmpdir) / "myapp" / "fixtures"
+            fixtures_dir.mkdir()
+            (fixtures_dir / "test_data.py").write_text("")
+
+            with override_settings(TEST_STRUCTURE_VALIDATOR_BASE_DIR=Path(tmpdir)):
+                service = StructureTestValidator()
+                service.process()
+
+        self.assertEqual(service.issue_list, [])
+
     def test_get_ignored_directory_list_fallback(self):
         """Test ignored directory list fallback to toolbox settings."""
         # Delete the attribute to ensure we trigger the fallback path
