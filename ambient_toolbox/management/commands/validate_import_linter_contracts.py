@@ -1,8 +1,6 @@
 import sys
 
-from django.core.management.base import BaseCommand
-
-from ambient_toolbox.import_linter.services import ImportLinterContractService
+from django.core.management.base import BaseCommand, CommandError
 
 
 class Command(BaseCommand):
@@ -14,6 +12,18 @@ class Command(BaseCommand):
     help = "Validates that import-linter contracts are up to date."
 
     def handle(self, *args, **options):
+        # Imports are deferred so projects without the optional `import-linter` extra
+        # can load the management command list without a tomlkit ImportError.
+        try:
+            import tomlkit  # noqa: F401, PLC0415
+        except ImportError as e:
+            raise CommandError(
+                "The 'validate_import_linter_contracts' command requires the optional 'import-linter' extra. "
+                "Install it with: pip install ambient-toolbox[import-linter]"
+            ) from e
+
+        from ambient_toolbox.import_linter.services import ImportLinterContractService  # noqa: PLC0415
+
         service = ImportLinterContractService()
         is_valid = service.validate_contracts()
 
